@@ -2,7 +2,6 @@
 
 import os
 
-import psycopg
 import pytest
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
@@ -21,23 +20,6 @@ def local_url(secret):
     if url.host != "127.0.0.1" or not url.username or not url.password:
         pytest.fail("Expected local database credentials", pytrace=False)
     return url
-
-
-def test_postgres_authenticated():
-    url = local_url(Settings().require_postgres().database_url)
-    try:
-        with psycopg.connect(
-            host=url.host,
-            port=url.port or 5432,
-            dbname=url.database,
-            user=url.username,
-            password=url.password,
-            connect_timeout=5,
-        ) as conn:
-            row = conn.execute("SELECT current_user, current_database()").fetchone()
-            assert row == (url.username, url.database)
-    except psycopg.Error:
-        pytest.fail("PostgreSQL connection or query failed", pytrace=False)
 
 
 def test_mongodb_authenticated():

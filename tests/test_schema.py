@@ -87,8 +87,9 @@ def test_initializer_installs_extension_first():
     engine = MagicMock()
     engine.dialect.name = "postgresql"
     connection = engine.begin.return_value.__enter__.return_value
+    connection.exec_driver_sql.return_value.scalar_one.return_value = "voice_ai_agent"
     with patch.object(Base.metadata, "create_all") as create:
-        create.side_effect = lambda conn: conn.exec_driver_sql.assert_called_once_with(
+        create.side_effect = lambda conn: conn.exec_driver_sql.assert_called_with(
             "CREATE EXTENSION IF NOT EXISTS btree_gist"
         )
         initialize_schema(engine)
@@ -101,3 +102,13 @@ def test_initializer_rejects_other_dialects():
     with pytest.raises(ValueError, match="PostgreSQL"):
         initialize_schema(engine)
     engine.begin.assert_not_called()
+
+
+def test_wrong_database_rejected_before_ddl():
+    engine = MagicMock()
+    engine.dialect.name = "postgresql"
+    connection = engine.begin.return_value.__enter__.return_value
+    connection.exec_driver_sql.return_value.scalar_one.return_value = "postgres"
+    with pytest.raises(ValueError, match="voice_ai_agent"):
+        initialize_schema(engine)
+    connection.exec_driver_sql.assert_called_once_with("SELECT current_database()")
