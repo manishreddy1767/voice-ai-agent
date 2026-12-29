@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     mongodb_uri: SecretStr | None = None
     mongodb_database: str = ""
-    app_timezone: str = "UTC"
+    app_timezone: str = "Asia/Kolkata"
 
     def _require(self, *fields: str) -> Self:
         for field in fields:

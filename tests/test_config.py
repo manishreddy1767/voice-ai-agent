@@ -18,6 +18,8 @@ def test_example_loads_without_credentials():
     assert not settings.langsmith_tracing
     assert settings.google_api_key is None
     assert settings.database_url is None
+    assert settings.app_timezone == "Asia/Kolkata"
+    assert Settings(_env_file=None).app_timezone == "Asia/Kolkata"
 
 
 @pytest.mark.parametrize(
