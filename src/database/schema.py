@@ -1,0 +1,15 @@
+"""Explicit initialization for a new PostgreSQL database. No import-time I/O."""
+
+from sqlalchemy import Engine
+
+from src.models.schema import Base
+
+
+def initialize_schema(engine: Engine) -> None:
+    """Create missing objects only. Existing tables require separate migrations."""
+    if engine.dialect.name != "postgresql":
+        raise ValueError("Schema initialization requires PostgreSQL")
+    with engine.begin() as connection:
+        # GiST needs the integer equality operator class for technician_id.
+        connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS btree_gist")
+        Base.metadata.create_all(connection)
