@@ -29,6 +29,16 @@ class CallRepository:
 class TranscriptRepository(CallRepository):
     collection_name = "call_transcripts"
 
+    def save_ivr(self, call_id: str, transcript: str) -> None:
+        """An acknowledged write can safely be retried for the same call."""
+        self.collection.update_one(
+            {"_id": f"ivr:{call_id}"},
+            {"$setOnInsert": {
+                "call_id": call_id, "transcript": transcript, "created_at": datetime.now(UTC),
+            }},
+            upsert=True,
+        )
+
     def insert(self, call_id: str, transcript: str) -> ObjectId:
         return self._insert(call_id, transcript=transcript)
 

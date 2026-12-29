@@ -2,11 +2,11 @@ from datetime import date, timedelta
 from itertools import combinations
 
 import pytest
-from sqlalchemy import MetaData, create_engine, select
-from sqlalchemy.dialects.postgresql import ExcludeConstraint
+from sqlalchemy import select
+
 
 from src.database.seed import IST, dataset, write_rows
-from src.models.schema import Base, Customer, FinalSchedule, Technician, Visit, WaitingListEntry
+from src.models.schema import Customer, FinalSchedule, Technician, Visit, WaitingListEntry
 
 DAY = date(2026, 12, 30)
 
@@ -43,21 +43,6 @@ def test_slots_are_local_and_do_not_overlap():
     for a, b in combinations(rows[FinalSchedule], 2):
         if a["technician_id"] == b["technician_id"]:
             assert a["ends_at"] <= b["starts_at"] or b["ends_at"] <= a["starts_at"]
-
-
-@pytest.fixture
-def connection():
-    # Exercise data writes offline. The live PostgreSQL suite covers GiST.
-    metadata = MetaData()
-    for table in Base.metadata.sorted_tables:
-        clone = table.to_metadata(metadata)
-        for constraint in list(clone.constraints):
-            if isinstance(constraint, ExcludeConstraint):
-                clone.constraints.remove(constraint)
-    with create_engine("sqlite://").begin() as conn:
-        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-        metadata.create_all(conn)
-        yield conn
 
 
 def test_repeatable_seeding(connection):

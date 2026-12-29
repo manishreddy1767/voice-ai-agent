@@ -48,6 +48,7 @@ class CallStatus(StrEnum):
     RESCHEDULE = auto()
     CANCELLED = auto()
     NO_ANSWER = auto()
+    INVALID_RESPONSE = auto()
     DO_NOT_CALL = auto()
     ESCALATED = auto()
 
@@ -130,6 +131,7 @@ class CallResponse(Record):
     __tablename__ = "call_responses"
 
     visit_id: Mapped[int] = mapped_column(ForeignKey("visits.id"), index=True)
+    call_id: Mapped[str | None]
     status: Mapped[CallStatus] = status_column(CallStatus)
     notes: Mapped[str | None]
     called_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

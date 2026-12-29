@@ -9,8 +9,7 @@ Provision an empty `voice_ai_agent` database first. Its owner must be able to
 install the `btree_gist` extension, or an administrator must install it first.
 Pass a SQLAlchemy engine targeting that fresh database to
 `src.database.schema.initialize_schema(engine)`. The function creates the
-extension and missing objects in one transaction. It does not create the
-database or migrate existing tables.
+extension and missing objects, then adds the IVR call ID column and invalid response enum value if missing. It does not create the database.
 
 ## Scheduling rules
 
@@ -64,3 +63,19 @@ Rerunning on the same Kolkata date leaves the generated rows unchanged.
 Running on a later day moves the simulation windows to the next local day.
 The script aborts on conflicting identifiers or attempts to move processed
 visits or bookings. It does not clear call history or delete existing rows.
+
+## Simulated repair calls
+
+Use `CallingAgent(engine, TranscriptRepository(mongo_db)).call(visit_id, ["9", "1"])`
+with a SQLAlchemy engine and a PyMongo database. This example retries once
+and confirms the pending visit. The agent never dials a phone number.
+Keys 2 and 3 cancel or request a reschedule. Cancellation releases the slot.
+Rescheduling leaves the existing slot reserved until a replacement is arranged.
+Silence (None, blank, or exhausted input) ends the call immediately.
+After three invalid keys the visit stays pending.
+
+Each keypad attempt gets a PostgreSQL row with the same call ID. A blocked call
+gets one do-not-call audit row, no prompts and no MongoDB transcript.
+The agent commits the visit and response rows before saving one transcript.
+If MongoDB fails, catch `TranscriptPending` and pass its `call_id` to
+`agent.sync_transcript(call_id)` to retry without another call.

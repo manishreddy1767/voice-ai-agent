@@ -6,7 +6,7 @@ from src.models.schema import Base
 
 
 def initialize_schema(engine: Engine) -> None:
-    """Create missing objects only. Existing tables require separate migrations."""
+    """Create missing objects and apply the additive IVR schema upgrade."""
     if engine.dialect.name != "postgresql":
         raise ValueError("Schema initialization requires PostgreSQL")
     with engine.begin() as connection:
@@ -16,3 +16,9 @@ def initialize_schema(engine: Engine) -> None:
         # GiST needs the integer equality operator class for technician_id.
         connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS btree_gist")
         Base.metadata.create_all(connection)
+        connection.exec_driver_sql(
+            "ALTER TYPE public.callstatus ADD VALUE IF NOT EXISTS 'invalid_response'"
+        )
+        connection.exec_driver_sql(
+            "ALTER TABLE public.call_responses ADD COLUMN IF NOT EXISTS call_id VARCHAR"
+        )
