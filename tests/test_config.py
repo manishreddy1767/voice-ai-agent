@@ -70,3 +70,35 @@ def test_invalid_uri_is_redacted(field, check):
     with pytest.raises(ValueError, match=field.upper()) as error:
         getattr(settings, check)()
     assert "test-only" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "mode, pg_port, mongo_port, auth_source",
+    [("native", 5432, 27017, "voice_ai_agent"), ("docker", 5433, 27018, "admin")],
+)
+def test_local_database_modes(mode, pg_port, mongo_port, auth_source):
+    from sqlalchemy.engine import make_url
+
+    settings = Settings(
+        _env_file=None,
+        db_mode=mode,
+        postgres_password="native@/test",
+        mongodb_password="native@/test",
+        docker_postgres_password="docker@/test",
+        mongo_initdb_root_password="docker@/test",
+    )
+    pg = make_url(settings.require_postgres().database_url.get_secret_value())
+    mongo = make_url(settings.require_mongodb().mongodb_uri.get_secret_value())
+    assert (pg.port, mongo.port) == (pg_port, mongo_port)
+    assert pg.database == mongo.database == "voice_ai_agent"
+    assert pg.password == mongo.password == f"{mode}@/test"
+    assert mongo.query["authSource"] == auth_source
+    assert "test" not in repr(settings)
+
+
+def test_native_does_not_use_docker_credentials():
+    settings = Settings(
+        _env_file=None, docker_postgres_password="test", mongo_initdb_root_password="test"
+    )
+    assert settings.db_mode == "native"
+    assert settings.database_url is settings.mongodb_uri is None
