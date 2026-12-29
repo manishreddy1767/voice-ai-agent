@@ -1,0 +1,32 @@
+[
+  {
+    "id": "inspection-scope",
+    "en": "The inspection covers diagnosis only. A human must review repair and replacement quotes.",
+    "hi": "निरीक्षण में सिर्फ खराबी की जाँच होती है। मरम्मत या पुर्जे बदलने की राशि के लिए प्रतिनिधि से बात करें।",
+    "aliases": ["inspection include includes cover covers diagnosis", "निरीक्षण शामिल जाँच जांच होता"]
+  },
+  {
+    "id": "standard-scope",
+    "en": "Standard service includes basic cleaning and a functional check. Parts and repairs are excluded.",
+    "hi": "सामान्य सर्विस में बुनियादी सफाई और कामकाज की जाँच शामिल है। पुर्जे और मरम्मत शामिल नहीं हैं।",
+    "aliases": ["standard service include includes cover covers cleaning", "सामान्य सर्विस शामिल सफाई होता"]
+  },
+  {
+    "id": "confirm",
+    "en": "Press 1 to confirm your repair visit.",
+    "hi": "मरम्मत की बुकिंग की पुष्टि के लिए 1 दबाएँ।",
+    "aliases": ["confirm confirmation visit appointment booking key press", "बुकिंग पुष्टि पक्का कन्फर्म बटन दबाना दबाएँ", "confirm karna"]
+  },
+  {
+    "id": "cancel",
+    "en": "Press 2 to cancel your repair visit.",
+    "hi": "मरम्मत की बुकिंग रद्द करने के लिए 2 दबाएँ।",
+    "aliases": ["cancel cancellation visit appointment booking key press", "बुकिंग रद्द कैंसिल बटन दबाना दबाएँ", "cancel karna"]
+  },
+  {
+    "id": "reschedule",
+    "en": "Press 3 to request a different visit time.",
+    "hi": "समय बदलने का अनुरोध करने के लिए 3 दबाएँ।",
+    "aliases": ["reschedule change time visit appointment booking slot key press", "बुकिंग समय बदलने बदलें बदलना बटन दबाना दबाएँ", "time badalna"]
+  }
+]

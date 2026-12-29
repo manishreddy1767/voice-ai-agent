@@ -1,0 +1,16 @@
+[
+  {
+    "id": "inspection",
+    "en": "Inspection",
+    "hi": "निरीक्षण",
+    "aliases": ["inspection", "inspection visit", "visit", "जांच", "जाँच", "विजिट", "jaanch"],
+    "simulated_inr": 299
+  },
+  {
+    "id": "standard-service",
+    "en": "Standard service",
+    "hi": "सामान्य सर्विस",
+    "aliases": ["standard service", "standard servicing", "स्टैंडर्ड सर्विस", "सामान्य सेवा"],
+    "simulated_inr": 599
+  }
+]
