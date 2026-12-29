@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local configuration, logs and database volumes
+.env.*
+!.env.example
+logs/
+db_data/
+postgres_data/
+pgdata/
+/volumes/
