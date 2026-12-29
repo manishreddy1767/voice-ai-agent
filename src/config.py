@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import quote, urlsplit
 
-from pydantic import MongoDsn, PostgresDsn, SecretStr, ValidationError, model_validator
+from pydantic import Field, MongoDsn, PostgresDsn, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     google_api_key: SecretStr | None = None
     gemini_model: str = ""
+    gemini_timeout_seconds: float = Field(default=30, gt=0, le=300)
+    gemini_max_retries: int = Field(default=2, ge=0, le=3)
     langsmith_api_key: SecretStr | None = None
     langsmith_tracing: bool = False
     langsmith_project: str = "voice-ai-agent"
