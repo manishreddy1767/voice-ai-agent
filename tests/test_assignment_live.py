@@ -21,7 +21,7 @@ from src.database.seed import write_rows
 from src.graph.workflow import build_graph
 from src.models.schema import Base, CallResponse, Customer, Visit, WaitingListEntry
 from src.rag.pipeline import RAGPipeline
-from src.services.gemini import GeminiService
+from src.services.gemini import GeminiError, GeminiService
 
 QUERIES = Path(__file__).resolve().parents[1] / "queries"
 pytestmark = pytest.mark.skipif(
@@ -35,12 +35,16 @@ def gemini_window():
 
 
 @pytest.fixture
-def isolated_postgres(transcript, gemini_window):
+def pace_requests(transcript, gemini_window):
     # Space the sixth text scenario outside the first minute without retrying errors.
     if transcript:
         if len(gemini_window) >= 5:
             sleep(max(0, 65 - (monotonic() - gemini_window[-5])))
         gemini_window.append(monotonic())
+
+
+@pytest.fixture
+def isolated_postgres():
     settings = Settings().require_postgres()
     url = make_url(settings.database_url.get_secret_value())
     assert url.database == "voice_ai_agent" and url.get_backend_name() == "postgresql"
@@ -62,6 +66,7 @@ def isolated_postgres(transcript, gemini_window):
         engine.dispose()
 
 
+@pytest.mark.usefixtures("pace_requests")
 @pytest.mark.parametrize("case,key,transcript,expected", [
     (1, 7, None, "review"),
     (2, None, None, "review"),
@@ -96,6 +101,13 @@ def test_assignment(case, key, transcript, expected, isolated_postgres, live_mon
         assert conn.scalars(select(CallResponse.call_id)).all() == [call_id, call_id]
         assert live_mongo.call_transcripts.count_documents({"call_id": call_id}) == (2 if transcript else 1)
         fields = result["details"]
+        if case == 8:
+            # Check suppression even if the independent live extraction assertion fails.
+            assert fields["do_not_call"]
+            for model in (Customer, Visit):
+                assert conn.scalar(select(model.do_not_call).where(model.id == -2))
+            if fields["extraction_failed"]:
+                assert result["decision"]["human_escalation"] and result["__interrupt__"]
         if transcript:
             assert not fields["extraction_failed"]
             assert live_mongo.extracted_json.count_documents({"call_id": call_id}) == 1
@@ -113,9 +125,6 @@ def test_assignment(case, key, transcript, expected, isolated_postgres, live_mon
             assert fields["safety_hazard"]
         elif case == 7:
             assert result["answers"] == [{"answer": None, "source": None, "human_escalation": True}]
-        elif case == 8:
-            for model in (Customer, Visit):
-                assert conn.scalar(select(model.do_not_call).where(model.id == -2))
         script = (QUERIES / "human_escalations.js").read_text(encoding="utf-8")
         pipeline = json.loads(script.split("aggregate(", 1)[1].rsplit(")", 1)[0])
         pipeline.insert(0, {"$match": {"call_id": call_id}})
@@ -124,3 +133,35 @@ def test_assignment(case, key, transcript, expected, isolated_postgres, live_mon
         if case == 6:
             graph.invoke(Command(resume="Synthetic safety handoff"), config)
             assert [r["resolved"] for r in logs.aggregate(pipeline)] == [True]
+
+
+def test_opt_out_during_outage(isolated_postgres, live_mongo):
+    """Force only the extraction failure. Both persistence layers are live."""
+    class OfflineModel:
+        def generate_structured(self, prompt, schema):
+            raise GeminiError("Synthetic outage")
+
+    conn, _ = isolated_postgres
+    model = OfflineModel()
+    graph = build_graph(
+        CallingAgent(conn, TranscriptRepository(live_mongo)), DetailAgent(model, live_mongo),
+        RAGPipeline(model), DecisionAgent(conn, DecisionRepository(live_mongo)),
+        settings=Settings(langsmith_tracing=False),
+    )
+    call_id, retry_id = uuid4().hex, uuid4().hex
+    with ExitStack() as cleanup:
+        for name in ("call_transcripts", "extracted_json", "agent_decision_logs"):
+            cleanup.callback(live_mongo[name].delete_many, {"call_id": {"$in": [call_id, retry_id]}})
+        result = graph.invoke(
+            {"visit_id": -2, "responses": [1], "transcript": "Do not call me again."},
+            {"configurable": {"thread_id": call_id}},
+        )
+        assert result["__interrupt__"] and result["details"]["extraction_failed"]
+        saved = live_mongo.extracted_json.find_one({"call_id": call_id})
+        assert saved["payload"]["do_not_call"]
+        for table in (Customer, Visit):
+            assert conn.scalar(select(table.do_not_call).where(table.id == -2))
+        blocked = graph.invoke({"visit_id": -2, "responses": [1]},
+                               {"configurable": {"thread_id": retry_id}})
+        assert blocked["status"] == "do_not_call" and blocked["attempts"] == 0
+        assert live_mongo.call_transcripts.count_documents({"call_id": retry_id}) == 0

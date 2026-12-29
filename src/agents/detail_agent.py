@@ -1,6 +1,8 @@
 """Extract repair details from a customer-only transcript."""
 
 import json
+import re
+import unicodedata
 from typing import Literal
 
 from langchain_core.prompts import PromptTemplate
@@ -9,6 +11,18 @@ from pymongo.database import Database
 
 from src.database.mongodb import DecisionRepository, ExtractionRepository, TranscriptRepository
 from src.services.gemini import GeminiError, StructuredGenerator
+
+
+def explicit_opt_out(transcript: str) -> bool:
+    """Recognize standalone requests even when model validation fails."""
+    text = unicodedata.normalize("NFC", transcript).casefold().replace("’", "'")
+    text = " ".join(text.split()).rstrip(".!।")
+    return re.fullmatch(
+        r"(?:please,? )?(?:(?:do not|don't) call me(?: again)?|stop calling(?: me)?)"
+        r"|(?:मुझे )?(?:दोबारा |फिर )?(?:फ़ोन|फोन|कॉल) मत (?:करना|करो|करें)"
+        r"|(?:mujhe )?(?:dobara |phir )?call mat (?:karna|karo)",
+        text,
+    ) is not None
 
 
 PROMPT = PromptTemplate.from_template(
@@ -75,7 +89,11 @@ class DetailAgent:
             raise ValueError("Call already has a different detail transcript")
         record = self.extractions.collection.find_one({"_id": f"detail:{call_id}"})
         if record is None:
-            payload = self._extract(transcript).model_dump(mode="json")
+            result = self._extract(transcript)
+            # Preserve the uncertainty and escalation flags alongside the contact block.
+            if explicit_opt_out(transcript):
+                result.do_not_call = True
+            payload = result.model_dump(mode="json")
             record = self.extractions.save_once("detail", call_id, payload=payload)
         result = DetailResult.model_validate({
             k: v for k, v in record["payload"].items() if k != "human_review"

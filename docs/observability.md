@@ -38,9 +38,8 @@ this exporter.
 Both synthetic runs were retrieved from the project before sharing. Public
 API reads without credentials returned HTTP 200 and matched each trace ID
 and outcome. The web viewer returned CloudFront HTTP 403 to the automated
-client, so browser rendering remains unverified. To read the public JSON for
-an AWS US share, use the token from its viewer link in
-`https://aws.api.smith.langchain.com/public/<token>/run`.
+client, so browser rendering remains unverified. The [README](../README.md)
+links directly to the verified public JSON, including a separate failed execution.
 Gemini and BM25 spans were checked separately in the offline test suite.
 
 Run the offline privacy tests with `python -m pytest tests/test_observability.py -q`.

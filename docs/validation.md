@@ -40,6 +40,40 @@ passed after a pause. The failure cause was not established. The live suite
 now spaces the sixth text case outside the first minute. The six database
 smoke checks also passed after the Atlas network access check.
 
+## Opt-out investigation
+
+The original assertion failed because the detail result carried
+`extraction_failed=true`. That flag can follow a provider exception or
+schema validation failure. The historical test did not retain the provider
+response. The position of the request in the batch and the successful rerun
+do not establish that a rate limit caused the failure.
+
+The reproducible defect was in the application's fallback. After an extraction
+error it always returned `do_not_call=false`. The decision agent sent the
+case to review without setting the customer or visit contact block. The
+stored extraction could then be replayed with the same missing flag.
+
+The detail agent now recognizes a narrow set of standalone stop requests
+before persisting a new result. It keeps the failed extraction marked for
+review and sets the opt-out independently. The decision transaction persists
+both contact flags before handling uncertainty. The safeguard also catches a
+valid model response that missed an explicit opt-out. Existing historical
+decisions are not rewritten.
+
+Four [workflow regression cases](../tests/test_workflow.py) failed before
+the fix and passed afterward. They cover provider errors, malformed output
+and a missed flag across English, Hindi and Romanized Hindi. Each verifies
+that the next call makes zero attempts. Four negative controls cover quoted,
+time-limited and affirmative requests. Run the focused tests with
+`python -m pytest tests/test_workflow.py -k opt_out -q`.
+
+During final verification, another live extraction failed and an isolated
+diagnostic run succeeded. The precise provider-side cause remains unknown.
+The live test still requires successful extraction and now checks both
+database flags first. A separate `test_opt_out_during_outage` forced a
+Gemini error with real PostgreSQL and Atlas. It verified the saved opt-out,
+human handoff, both SQL flags, and zero attempts or transcript on the next call.
+
 ## Queries
 
 * [Tomorrow's technician schedule](../queries/tomorrow_schedule.sql) runs in

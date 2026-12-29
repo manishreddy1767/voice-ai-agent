@@ -20,7 +20,7 @@ from src.models.schema import (
     BookingStatus, CallResponse, Customer, FinalSchedule, Visit, VisitStatus, WaitingListEntry,
 )
 from src.rag.pipeline import RAGPipeline, Selection
-from src.services.gemini import GeminiService
+from src.services.gemini import GeminiError, GeminiService
 
 CONFIG = {"configurable": {"thread_id": "scenario"}}
 
@@ -132,6 +132,44 @@ def test_08_opt_out(graph, connection, llm):
                            {"configurable": {"thread_id": "blocked"}})
     assert blocked["attempts"] == 0
     llm.generate_structured.assert_called_once()
+
+
+@pytest.mark.parametrize("speech,failure", [
+    ("Do not call me again.", "provider"),
+    ("मुझे दोबारा फ़ोन मत करना।", "schema"),
+    ("Please don't call me again!", "missed"),
+    ("Dobara call mat karna", "provider"),
+])
+def test_opt_out_survives_extraction_failure(graph, connection, llm, db, speech, failure):
+    if failure == "provider":
+        llm.generate_structured.side_effect = GeminiError("request failed")
+    else:
+        llm.generate_structured.return_value = {} if failure == "schema" else extracted()
+    state = run(graph, [1], transcript=speech)
+    assert state["details"]["do_not_call"]
+    assert db.extracted_json.find_one({"call_id": "scenario"})["payload"]["do_not_call"]
+    if failure != "missed":
+        assert state["details"]["extraction_failed"]
+        check_review(state, connection)
+    for model in (Customer, Visit):
+        assert connection.scalar(select(model.do_not_call).where(model.id == -2))
+    blocked = graph.invoke(dict(visit_id=-2, responses=[1], transcript="ignored"),
+                           {"configurable": {"thread_id": "followup"}})
+    assert blocked["attempts"] == 0 and blocked["status"] == "do_not_call"
+    llm.generate_structured.assert_called_once()
+
+
+@pytest.mark.parametrize("speech", [
+    "Do not call me again today, call tomorrow.",
+    "What happens if I say 'do not call me again'?",
+    "Please call me again.", "मुझे दोबारा फ़ोन करना।",
+])
+def test_failed_extraction_does_not_guess_opt_out(graph, connection, llm, speech):
+    llm.generate_structured.side_effect = GeminiError("request failed")
+    state = run(graph, [1], transcript=speech)
+    check_review(state, connection)
+    assert not state["details"]["do_not_call"]
+    assert not connection.scalar(select(Customer.do_not_call).where(Customer.id == -2))
 
 
 def test_supported_rag_and_shared_id(graph, connection, llm, db):
