@@ -16,6 +16,11 @@ def connection():
     metadata = MetaData()
     for table in Base.metadata.sorted_tables:
         clone = table.to_metadata(metadata)
+        # Preserve partial uniqueness for active bookings and waiting entries.
+        for index in clone.indexes:
+            predicate = index.dialect_options["postgresql"].get("where")
+            if predicate is not None:
+                index.dialect_options["sqlite"]["where"] = predicate
         for constraint in list(clone.constraints):
             if isinstance(constraint, ExcludeConstraint):
                 clone.constraints.remove(constraint)

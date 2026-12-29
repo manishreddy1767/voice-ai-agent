@@ -72,3 +72,25 @@ def check_bookings(session):
             book(30)
     assert conflict.value.orig.sqlstate == "23P01"
     assert conflict.value.orig.diag.constraint_name == "ex_technician_overlap"
+
+    # Exercise the agent's PostgreSQL transaction and replay path inside the
+    # smoke test's rollback boundary. Reserve a new interval without releasing
+    # any time to the shared waitlist.
+    from uuid import uuid4
+
+    import mongomock
+
+    from src.agents.decision_agent import DecisionAgent, Slot
+    from src.database.mongodb import DecisionRepository
+    from src.models.schema import CallStatus
+
+    visit = Visit(customer_id=customer.id, appliance="Test", issue="Test")
+    session.add(visit)
+    session.flush()
+    agent = DecisionAgent(session.connection(), DecisionRepository(mongomock.MongoClient().test))
+    call_id = uuid4().hex
+    slot = Slot(start + timedelta(hours=2), start + timedelta(hours=3))
+    result = agent.decide(call_id, visit.id, CallStatus.CONFIRMED, slot=slot)
+    assert result.decision == "confirmed"
+    assert agent.decide(call_id, visit.id, CallStatus.CONFIRMED, slot=slot) == result
+    assert len(agent.decisions.for_call(call_id)) == 1

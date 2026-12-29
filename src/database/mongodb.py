@@ -53,6 +53,17 @@ class ExtractionRepository(CallRepository):
 class DecisionRepository(CallRepository):
     collection_name = "agent_decision_logs"
 
+    def save_decision(self, call_id: str, payload: dict) -> None:
+        """Mirror a committed scheduling decision once, including after retries."""
+        self.collection.update_one(
+            {"_id": f"decision:{call_id}"},
+            {"$setOnInsert": {
+                "call_id": call_id, "agent": "decision_agent", "created_at": datetime.now(UTC),
+                **payload,
+            }},
+            upsert=True,
+        )
+
     def insert(
         self, call_id: str, agent: str, decision: str, *, human_escalation: bool = False
     ) -> ObjectId:

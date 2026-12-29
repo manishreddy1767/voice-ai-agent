@@ -79,3 +79,24 @@ gets one do-not-call audit row, no prompts and no MongoDB transcript.
 The agent commits the visit and response rows before saving one transcript.
 If MongoDB fails, catch `TranscriptPending` and pass its `call_id` to
 `agent.sync_transcript(call_id)` to retry without another call.
+
+## Scheduling decisions
+
+Create `DecisionAgent(engine, DecisionRepository(mongo_db))` from
+`src.agents.decision_agent`. Call `decide(call_id, visit_id, status, details=details,
+answers=answers, slot=slot)` once per finalized call. Pass the IVR CallStatus,
+optional DetailResult, one RAG Answer per question, and a verified timezone-aware
+Slot(start, end) when requesting a new time. A new customer instruction needs
+a new call ID. The agent never interprets free text as a calendar interval.
+
+Unavailable replacements keep the existing booking and queue the new window.
+Released slots go to the oldest eligible waiting entry by creation time then ID.
+The entire interval must fit. Allocations return to pending for confirmation.
+Review and opt-out decisions withdraw waiting entries from automatic allocation.
+Neither action cancels an existing reservation.
+
+PostgreSQL serializes decisions with the seeder's transaction advisory lock.
+The schedule, waitlist and one-line reason commit together. The CallResponse
+key uses a decision: prefix to keep it separate from keypad transcript rows.
+The MongoDB log uses the original call ID. If the MongoDB write fails, retry
+with the same call ID to mirror the committed result without rescheduling.
