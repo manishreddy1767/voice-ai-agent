@@ -13,3 +13,4 @@ streamlit==1.69.0
 rank-bm25==0.2.2
 pytest==9.2.0
 pytest-cov==7.1.0
+mongomock==4.3.0

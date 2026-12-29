@@ -1,37 +1,79 @@
-"""Set RUN_DB_SMOKE=1 to require live, authenticated local databases."""
+"""Use the same synthetic records for offline and opt-in Atlas verification."""
 
 import os
+from contextlib import ExitStack
+from uuid import uuid4
 
+import mongomock
 import pytest
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
-from sqlalchemy.engine import make_url
 
 from src.config import Settings
+from src.database.mongodb import DecisionRepository, ExtractionRepository, TranscriptRepository
 
 
-pytestmark = pytest.mark.skipif(
-    os.getenv("RUN_DB_SMOKE") != "1", reason="Set RUN_DB_SMOKE=1 for local Compose tests"
-)
+def verify_records(db):
+    call_id = uuid4().hex
+    transcripts = TranscriptRepository(db)
+    extractions = ExtractionRepository(db)
+    decisions = DecisionRepository(db)
+    payload = {"appliance": "test", "preferences": {"days": ["Monday"]}}
+
+    with ExitStack() as cleanup:
+        for repo in (transcripts, extractions, decisions):
+            # Register before the write so even a lost acknowledgement is covered.
+            cleanup.callback(repo.collection.delete_many, {"call_id": call_id})
+        transcript = transcripts.insert(call_id, "Synthetic request for assistance")
+        extraction = extractions.insert(call_id, payload)
+        routine = decisions.insert(call_id, "test", "collect")
+        escalation = decisions.insert(call_id, "test", "review", human_escalation=True)
+
+        assert transcripts.get(transcript)["transcript"] == "Synthetic request for assistance"
+        assert extractions.get(extraction)["payload"] == payload
+        assert decisions.get(routine)["human_escalation"] is False
+        assert [r["_id"] for r in decisions.for_call(call_id)] == [routine, escalation]
+        assert [r["_id"] for r in decisions.human_escalations(call_id)] == [escalation]
+
+    for repo in (transcripts, extractions, decisions):
+        assert repo.for_call(call_id) == []
 
 
-def local_url(secret):
-    url = make_url(secret.get_secret_value())
-    if url.host != "127.0.0.1" or not url.username or not url.password:
-        pytest.fail("Expected local database credentials", pytrace=False)
-    return url
+def test_repository_round_trip():
+    db = mongomock.MongoClient().voice_ai_agent
+    decisions = DecisionRepository(db)
+    existing = decisions.insert("existing", "test", "review", human_escalation=True)
+    verify_records(db)
+    assert [r["_id"] for r in decisions.human_escalations()] == [existing]
 
 
+def test_cleanup_on_failed_read(monkeypatch):
+    db = mongomock.MongoClient().voice_ai_agent
+    def fail(*args):
+        raise RuntimeError("simulated read failure")
+
+    monkeypatch.setattr(ExtractionRepository, "get", fail)
+    with pytest.raises(RuntimeError, match="simulated"):
+        verify_records(db)
+    assert all(db[name].count_documents({}) == 0 for name in db.list_collection_names())
+
+
+@pytest.mark.skipif(os.getenv("RUN_DB_SMOKE") != "1", reason="Live database tests disabled")
 def test_mongodb_authenticated():
-    settings = Settings().require_mongodb()
-    url = local_url(settings.mongodb_uri)
     try:
+        settings = Settings().require_mongodb()
+        if settings.mongodb_database != "voice_ai_agent":
+            pytest.fail("Expected voice_ai_agent")
         with MongoClient(
-            settings.mongodb_uri.get_secret_value(), directConnection=True, timeoutMS=5000
+            settings.mongodb_uri.get_secret_value(),
+            serverSelectionTimeoutMS=10000,
+            timeoutMS=10000,
         ) as client:
             db = client[settings.mongodb_database]
             assert db.command("ping")["ok"] == 1
-            users = db.command("connectionStatus")["authInfo"]["authenticatedUsers"]
-            assert any(user["user"] == url.username for user in users)
-    except PyMongoError:
-        pytest.fail("MongoDB connection or command failed", pytrace=False)
+            assert db.command("connectionStatus")["authInfo"]["authenticatedUsers"]
+            verify_records(db)
+    except Exception as exc:
+        error = type(exc).__name__
+    else:
+        return
+    pytest.fail(f"MongoDB verification failed ({error})", pytrace=False)

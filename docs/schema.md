@@ -27,3 +27,24 @@ database or migrate existing tables.
 
 Run `python -m pytest tests/test_schema.py` for offline DDL and initializer
 checks. These tests do not apply DDL to a server.
+
+## Live verification
+
+Run the following in a fresh PowerShell session with the ignored `.env` configured.
+Use a PostgreSQL account with access to `voice_ai_agent` and an Atlas database
+user with read/write access to the same database name. Replace the Atlas password
+placeholder with a percent-encoded password locally.
+
+```powershell
+$env:RUN_DB_SMOKE = '1'
+$env:INIT_VOICE_SCHEMA = '1'
+.venv\Scripts\python.exe -m pytest tests/test_postgres_live.py tests/test_database_smoke.py -q
+Remove-Item Env:INIT_VOICE_SCHEMA, Env:RUN_DB_SMOKE
+```
+
+Omit `INIT_VOICE_SCHEMA` to check an existing schema without creating objects.
+PostgreSQL rolls back synthetic bookings. Sequences may advance. MongoDB tests
+use a fresh UUID as the call ID and clean up only documents for that ID.
+The collections are `call_transcripts`, `extracted_json`, and `agent_decision_logs`.
+Use `DecisionRepository(db).human_escalations()` for newest-first escalation
+logs, optionally passing a call ID to limit results.
