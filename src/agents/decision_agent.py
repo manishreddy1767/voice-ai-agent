@@ -121,17 +121,20 @@ class DecisionAgent:
         """One final decision per call. Retry the same ID after a MongoDB failure."""
         if not isinstance(call_id, str) or not call_id.strip():
             raise ValueError("A call ID is required")
-        # Keep decision rows out of CallingAgent.sync_transcript's IVR history.
-        key = f"decision:{call_id}"
         with Session(self.bind, join_transaction_mode="create_savepoint") as session, session.begin():
             if session.get_bind().dialect.name == "postgresql":
                 # Serialize FIFO selection and replay checks with the simulation seeder.
                 session.execute(text("SELECT pg_advisory_xact_lock(8429164)"))
-            prior = session.scalar(select(CallResponse).where(CallResponse.call_id == key))
+            prior = session.scalar(select(CallResponse).where(
+                CallResponse.call_id == call_id, CallResponse.notes.startswith("decision:")
+            ))
+            if prior is None:  # Read audit rows written before shared call IDs.
+                prior = session.scalar(select(CallResponse).where(
+                    CallResponse.call_id == f"decision:{call_id}"))
             if prior:
                 if prior.visit_id != visit_id:
                     raise ValueError("Call already decided for another visit")
-                result = Decision.model_validate_json(prior.notes)
+                result = Decision.model_validate_json(prior.notes.removeprefix("decision:"))
             else:
                 visit = session.get(Visit, visit_id, with_for_update=True)
                 if not visit:
@@ -154,8 +157,8 @@ class DecisionAgent:
                     "rescheduled": CallStatus.RESCHEDULE, "waitlisted": CallStatus.RESCHEDULE,
                     "do_not_call": CallStatus.DO_NOT_CALL,
                 }.get(result.decision, CallStatus.ESCALATED)
-                session.add(CallResponse(visit_id=visit_id, call_id=key, status=audit_status,
-                                         notes=result.model_dump_json()))
+                session.add(CallResponse(visit_id=visit_id, call_id=call_id, status=audit_status,
+                                         notes="decision:" + result.model_dump_json()))
         self.decisions.save_decision(call_id, result.model_dump(mode="json"))
         return result
 

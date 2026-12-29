@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from bson import ObjectId
+from pymongo import ReturnDocument
 from pymongo.database import Database
 
 
@@ -21,6 +22,16 @@ class CallRepository:
 
     def get(self, record_id: ObjectId) -> dict | None:
         return self.collection.find_one({"_id": record_id})
+
+    def save_once(self, stage: str, call_id: str, **fields) -> dict:
+        """Return the first committed artifact for this stage, even on replay."""
+        if not isinstance(call_id, str) or not call_id.strip():
+            raise ValueError("A call ID is required")
+        return self.collection.find_one_and_update(
+            {"_id": f"{stage}:{call_id}"},
+            {"$setOnInsert": dict(call_id=call_id, created_at=datetime.now(UTC), **fields)},
+            upsert=True, return_document=ReturnDocument.AFTER,
+        )
 
     def for_call(self, call_id: str) -> list[dict]:
         return list(self.collection.find({"call_id": call_id}).sort([("created_at", 1), ("_id", 1)]))

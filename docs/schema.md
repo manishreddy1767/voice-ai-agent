@@ -97,6 +97,6 @@ Neither action cancels an existing reservation.
 
 PostgreSQL serializes decisions with the seeder's transaction advisory lock.
 The schedule, waitlist and one-line reason commit together. The CallResponse
-key uses a decision: prefix to keep it separate from keypad transcript rows.
+notes use a decision: prefix to keep the shared call ID separate from keypad transcript content.
 The MongoDB log uses the original call ID. If the MongoDB write fails, retry
 with the same call ID to mirror the committed result without rescheduling.

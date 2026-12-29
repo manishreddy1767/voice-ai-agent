@@ -7,7 +7,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from pymongo.errors import PyMongoError
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.orm import Session
 
 from src.database.mongodb import TranscriptRepository
@@ -64,10 +64,30 @@ class CallingAgent:
         self.bind = bind
         self.transcripts = transcripts
 
-    def call(self, visit_id: int, responses: Iterable[str | int | None]) -> CallResult:
+    def call(self, visit_id: int, responses: Iterable[str | int | None], *,
+             call_id: str | None = None, defer_booking: bool = False) -> CallResult:
         """Read at most three keypad responses, including the first attempt."""
-        call_id = uuid4().hex
+        replayable = call_id is not None
+        if call_id is None:
+            call_id = uuid4().hex
+        if not call_id.strip() or call_id.startswith("decision:"):
+            raise ValueError("Invalid call ID")
         with Session(self.bind, join_transaction_mode="create_savepoint") as session, session.begin():
+            if replayable:
+                if session.get_bind().dialect.name == "postgresql":
+                    session.execute(text("SELECT pg_advisory_xact_lock(8429164)"))
+                history = session.scalars(select(CallResponse).where(
+                    CallResponse.call_id == call_id, ~CallResponse.notes.startswith("decision:")
+                ).order_by(CallResponse.id)).all()
+                if history:
+                    if history[0].visit_id != visit_id:
+                        raise ValueError("Call belongs to another visit")
+                    status = history[-1].status
+                    if status == CallStatus.DO_NOT_CALL:
+                        return CallResult(call_id, status, 0, "")
+                    transcript = "\n".join(row.notes for row in history)
+                    self.transcripts.save_ivr(call_id, transcript)
+                    return CallResult(call_id, status, len(history), transcript)
             row = session.execute(
                 select(Visit, Customer, FinalSchedule)
                 .join(Customer, Customer.id == Visit.customer_id)
@@ -94,12 +114,22 @@ class CallingAgent:
             inputs = iter(responses)
             turns = []
             for attempt in range(1, 4):
-                response = next(inputs, None)
+                try:
+                    response = next(inputs)
+                except StopIteration:
+                    if turns:
+                        attempt -= 1
+                        break
+                    response = None
                 key = "" if response is None else str(response).strip()
                 status = KEYS.get(key, CallStatus.INVALID_RESPONSE) if key else CallStatus.NO_ANSWER
                 # Never persist arbitrary caller input.
                 label = key if key in KEYS else ("?" if key else "-")
-                turn = f"{prompt}\nDTMF: {label}\n{MESSAGES[lang][status]}"
+                message = MESSAGES[lang][status]
+                if defer_booking and key in KEYS:
+                    message = ("आपका जवाब दर्ज किया गया है।" if lang == "Hindi"
+                               else "Your response has been recorded.")
+                turn = f"{prompt}\nDTMF: {label}\n{message}"
                 turns.append(turn)
                 session.add(CallResponse(
                     visit_id=visit_id, call_id=call_id, status=status, notes=turn,
@@ -108,13 +138,14 @@ class CallingAgent:
                 if status != CallStatus.INVALID_RESPONSE:
                     break
 
-            if status == CallStatus.CONFIRMED:
-                visit.status = VisitStatus.CONFIRMED
-            elif status == CallStatus.CANCELLED:
-                visit.status = VisitStatus.CANCELLED
-                booking.status = BookingStatus.CANCELLED
-            elif status == CallStatus.RESCHEDULE:
-                visit.status = VisitStatus.RESCHEDULE_REQUESTED
+            if not defer_booking:
+                if status == CallStatus.CONFIRMED:
+                    visit.status = VisitStatus.CONFIRMED
+                elif status == CallStatus.CANCELLED:
+                    visit.status = VisitStatus.CANCELLED
+                    booking.status = BookingStatus.CANCELLED
+                elif status == CallStatus.RESCHEDULE:
+                    visit.status = VisitStatus.RESCHEDULE_REQUESTED
 
         transcript = "\n".join(turns)
         try:
@@ -128,7 +159,8 @@ class CallingAgent:
         with Session(self.bind, join_transaction_mode="create_savepoint") as session:
             turns = session.scalars(
                 select(CallResponse.notes)
-                .where(CallResponse.call_id == call_id, CallResponse.status != CallStatus.DO_NOT_CALL)
+                .where(CallResponse.call_id == call_id, CallResponse.status != CallStatus.DO_NOT_CALL,
+                       ~CallResponse.notes.startswith("decision:"))
                 .order_by(CallResponse.id)
             ).all()
         if not turns:

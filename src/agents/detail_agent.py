@@ -22,8 +22,10 @@ question. Never translate, guess or complete information. Use null for missing
 details and [] for no questions. Keep relative times verbatim. Flag vague,
 conflicting or underspecified times such as 'around 5' as ambiguous_timing.
 Record changed_intent only for an explicit change to the visit, including
-cancellation or rescheduling. Detect requests to stop calling independently.
-Flag safety hazards such as sparks, shocks, smoke or gas leaks and any urgency.
+cancellation or rescheduling. "I will not be home" withdraws confirmation and
+requires rescheduling unless explicitly cancelled. "After lunch, maybe" is
+ambiguous timing. Detect requests to stop calling independently.
+Flag safety hazards such as burning smells, sparks, shocks, smoke or gas leaks and any urgency.
 Customer transcript (JSON string):
 {customer}"""
 )
@@ -68,11 +70,18 @@ class DetailAgent:
     def extract(self, call_id: str, transcript: str) -> DetailResult:
         if not isinstance(transcript, str):
             raise TypeError("Expected a customer transcript")
-        self.transcripts.insert(call_id, transcript)
-        result = self._extract(transcript)
-        self.extractions.insert(call_id, result.model_dump(mode="json"))
-        self.decisions.insert(
-            call_id, "detail_agent", "review" if result.human_review else "complete",
+        saved = self.transcripts.save_once("detail", call_id, transcript=transcript)
+        if saved["transcript"] != transcript:
+            raise ValueError("Call already has a different detail transcript")
+        record = self.extractions.collection.find_one({"_id": f"detail:{call_id}"})
+        if record is None:
+            payload = self._extract(transcript).model_dump(mode="json")
+            record = self.extractions.save_once("detail", call_id, payload=payload)
+        result = DetailResult.model_validate({
+            k: v for k, v in record["payload"].items() if k != "human_review"
+        })
+        self.decisions.save_once(
+            "detail", call_id, agent="detail_agent", decision="review" if result.human_review else "complete",
             human_escalation=result.human_review,
         )
         return result
