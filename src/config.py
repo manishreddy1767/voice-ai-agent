@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = None
     langsmith_tracing: bool = False
     langsmith_project: str = "voice-ai-agent"
+    langsmith_endpoint: Literal[
+        "https://api.smith.langchain.com", "https://eu.api.smith.langchain.com",
+        "https://apac.api.smith.langchain.com", "https://aws.api.smith.langchain.com",
+    ] = "https://api.smith.langchain.com"
+    langsmith_workspace_id: str | None = None
     database_url: SecretStr | None = None
     mongodb_uri: SecretStr | None = None
 

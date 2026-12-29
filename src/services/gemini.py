@@ -7,6 +7,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, ValidationError
 
 from src.config import Settings
+from src.services.observability import traced
 
 Model = TypeVar("Model", bound=BaseModel)
 
@@ -35,6 +36,7 @@ class GeminiService:
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("A non-empty prompt is required.")
 
+    @traced("gemini.generate", "llm")
     def generate(self, prompt: str) -> str:
         """Generate text, including from a response containing multiple text blocks."""
         self._check_prompt(prompt)
@@ -46,6 +48,7 @@ class GeminiService:
             raise GeminiError("Gemini returned no text.")
         return text
 
+    @traced("gemini.structured", "llm")
     def generate_structured(self, prompt: str, schema: type[Model]) -> Model:
         """Use native JSON schema output and return a validated Pydantic model."""
         self._check_prompt(prompt)

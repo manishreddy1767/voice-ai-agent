@@ -14,8 +14,10 @@ from sqlalchemy.exc import OperationalError
 from src.agents.calling_agent import CallingAgent, TranscriptPending
 from src.agents.decision_agent import DecisionAgent, Slot
 from src.agents.detail_agent import DetailAgent, DetailResult
+from src.config import Settings
 from src.models.schema import CallStatus
 from src.rag.pipeline import Answer, RAGPipeline
+from src.services.observability import ObservedGraph, traced
 
 
 class CallInput(TypedDict):
@@ -54,7 +56,8 @@ RETRY = RetryPolicy(max_attempts=3, initial_interval=0.1, jitter=False,
 
 
 def build_graph(calling: CallingAgent, detail: DetailAgent, rag: RAGPipeline,
-                decision: DecisionAgent, *, checkpointer: BaseCheckpointSaver | None = None):
+                decision: DecisionAgent, *, checkpointer: BaseCheckpointSaver | None = None,
+                settings: Settings | None = None):
     graph = StateGraph(WorkflowState, input_schema=CallInput)
 
     def call(state: WorkflowState, config: RunnableConfig):
@@ -121,8 +124,8 @@ def build_graph(calling: CallingAgent, detail: DetailAgent, rag: RAGPipeline,
 
     for name, node in (("call", call), ("detail", extract), ("rag", retrieve),
                        ("decision", decide), ("close_review", close_review)):
-        graph.add_node(name, node, retry_policy=RETRY)
-    graph.add_node("handoff", handoff)
+        graph.add_node(name, traced(f"node.{name}")(node), retry_policy=RETRY)
+    graph.add_node("handoff", traced("node.handoff")(handoff))
     graph.add_edge(START, "call")
     graph.add_conditional_edges("call", after_call, ["detail", "decision"])
     graph.add_conditional_edges("detail", after_detail, ["rag", "decision"])
@@ -131,4 +134,5 @@ def build_graph(calling: CallingAgent, detail: DetailAgent, rag: RAGPipeline,
                                 else END, ["handoff", END])
     graph.add_edge("handoff", "close_review")
     graph.add_edge("close_review", END)
-    return graph.compile(checkpointer=checkpointer if checkpointer is not None else InMemorySaver())
+    compiled = graph.compile(checkpointer=checkpointer if checkpointer is not None else InMemorySaver())
+    return ObservedGraph(compiled, settings or Settings())

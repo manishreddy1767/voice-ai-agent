@@ -16,6 +16,7 @@ from src.models.schema import (
     Technician, TechnicianStatus, Visit, VisitStatus, WaitingListEntry, WaitingStatus,
 )
 from src.rag.pipeline import Answer
+from src.services.observability import traced
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -115,6 +116,7 @@ class DecisionAgent:
         self.bind = bind
         self.decisions = decisions
 
+    @traced("decision.execute")
     def decide(self, call_id: str, visit_id: int, status: CallStatus, *,
                details: DetailResult | None = None, answers: tuple[Answer, ...] = (),
                slot: Slot | None = None) -> Decision:

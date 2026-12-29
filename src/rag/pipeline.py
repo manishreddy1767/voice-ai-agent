@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from rank_bm25 import BM25Plus
 
 from src.services.gemini import GeminiError, GeminiService
+from src.services.observability import traced
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 STOP = set("""how do does i my can the a an what is for to your please which of much are
@@ -84,6 +85,7 @@ class RAGPipeline:
         self.sources = list(self.entries)
         self.index = BM25Plus(self.documents, delta=0) if any(self.documents) else None
 
+    @traced("rag.bm25", "retriever")
     def _retrieve(self, query: set[str]) -> dict[str, Entry]:
         if not query or self.index is None:
             return {}

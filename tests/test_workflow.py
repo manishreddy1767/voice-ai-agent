@@ -12,6 +12,7 @@ from sqlalchemy import select
 from src.agents.calling_agent import CallingAgent
 from src.agents.decision_agent import DecisionAgent, Slot
 from src.agents.detail_agent import DetailAgent, Details
+from src.config import Settings
 from src.database.mongodb import DecisionRepository, TranscriptRepository
 from src.database.seed import IST, write_rows
 from src.graph.workflow import build_graph
@@ -38,7 +39,8 @@ def llm():
 def graph(connection, db, llm):
     write_rows(connection, date(2030, 1, 2))
     return build_graph(CallingAgent(connection, TranscriptRepository(db)), DetailAgent(llm, db),
-                       RAGPipeline(llm), DecisionAgent(connection, DecisionRepository(db)))
+                       RAGPipeline(llm), DecisionAgent(connection, DecisionRepository(db)),
+                       settings=Settings(_env_file=None, langsmith_tracing=False))
 
 
 def extracted(**changes):
