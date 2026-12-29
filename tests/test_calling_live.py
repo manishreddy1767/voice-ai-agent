@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from pymongo import MongoClient
 from sqlalchemy import create_engine, make_url, select
 from sqlalchemy.orm import Session
 
@@ -17,7 +16,7 @@ from src.models.schema import CallResponse, CallStatus, Customer, FinalSchedule,
 
 
 @pytest.mark.skipif(os.getenv("RUN_DB_SMOKE") != "1", reason="Live database tests disabled")
-def test_live_call(monkeypatch):
+def test_live_call(monkeypatch, live_mongo):
     call_id = uuid4()
     monkeypatch.setattr("src.agents.calling_agent.uuid4", lambda: call_id)
     settings = Settings().require_postgres().require_mongodb()
@@ -28,12 +27,10 @@ def test_live_call(monkeypatch):
     try:
         if os.getenv("INIT_VOICE_SCHEMA") == "1":
             initialize_schema(engine)
-        with engine.connect() as conn, MongoClient(
-            settings.mongodb_uri.get_secret_value(), timeoutMS=10000, serverSelectionTimeoutMS=10000
-        ) as client:
+        with engine.connect() as conn:
             assert conn.exec_driver_sql("SELECT current_database()").scalar_one() == "voice_ai_agent"
             conn.exec_driver_sql("SET LOCAL search_path TO public")
-            repo = TranscriptRepository(client[settings.mongodb_database])
+            repo = TranscriptRepository(live_mongo)
             try:
                 with Session(conn) as session:
                     customer = Customer(name="Test", phone="TEST", address="Test", preferred_language="Hindi")

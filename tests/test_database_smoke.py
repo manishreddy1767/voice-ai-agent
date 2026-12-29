@@ -6,9 +6,8 @@ from uuid import uuid4
 
 import mongomock
 import pytest
-from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
-from src.config import Settings
 from src.database.mongodb import DecisionRepository, ExtractionRepository, TranscriptRepository
 
 
@@ -64,27 +63,28 @@ def test_cleanup_on_failed_read(monkeypatch):
 
 
 @pytest.mark.skipif(os.getenv("RUN_DB_SMOKE") != "1", reason="Live database tests disabled")
-def test_mongodb_authenticated():
-    stage = 'configuration'
+def test_mongodb_authenticated(live_mongo):
     try:
-        settings = Settings().require_mongodb()
-        if settings.mongodb_database != "voice_ai_agent":
-            pytest.fail("Expected voice_ai_agent")
-        stage = 'connection and authentication'
-        with MongoClient(
-            settings.mongodb_uri.get_secret_value(),
-            serverSelectionTimeoutMS=10000,
-            timeoutMS=10000,
-        ) as client:
-            db = client[settings.mongodb_database]
-            assert db.command("ping")["ok"] == 1
-            assert db.command("connectionStatus")["authInfo"]["authenticatedUsers"]
-            stage = 'CRUD and cleanup'
-            verify_records(db)
-    except Exception as exc:
-        error = type(exc).__name__
-        if isinstance(getattr(exc, "code", None), int):
-            error += f" code {exc.code}"
-    else:
-        return
-    pytest.fail(f"MongoDB {stage} failed ({error})", pytrace=False)
+        verify_records(live_mongo)
+    except PyMongoError as exc:
+        pytest.fail(f"MongoDB CRUD or cleanup failed ({type(exc).__name__})", pytrace=False)
+
+
+def test_mongo_preflight_redacts_tls_error(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from pymongo.errors import ServerSelectionTimeoutError
+
+    from tests import conftest
+
+    client = MagicMock()
+    monkeypatch.setattr(conftest, "MongoClient", client)
+    db = client.return_value.__enter__.return_value.__getitem__.return_value
+    db.command.side_effect = ServerSelectionTimeoutError("private TLSV1_ALERT_INTERNAL_ERROR")
+    with pytest.raises(pytest.fail.Exception, match="TLS peer internal error") as failure:
+        with conftest.checked_mongo(MagicMock()):
+            pytest.fail("Unexpected successful connection")
+    assert "private" not in str(failure.value)
+    assert client.call_args.kwargs["serverSelectionTimeoutMS"] == 10000
+    assert client.call_args.kwargs["connectTimeoutMS"] == 5000
+    client.return_value.__exit__.assert_called_once()
