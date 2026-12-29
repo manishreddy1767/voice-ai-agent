@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from typing import Literal, Self
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from pydantic import MongoDsn, PostgresDsn, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -56,6 +56,13 @@ class Settings(BaseSettings):
         user = self.mongo_initdb_root_username if docker else self.mongodb_user
         secret = self.mongo_initdb_root_password if docker else self.mongodb_password
         port = self.docker_mongodb_port if docker else 27017
+        if self.mongodb_uri and self.mongodb_password:
+            uri = self.mongodb_uri.get_secret_value()
+            if uri.startswith("mongodb+srv://") and ":<db_password>@" in uri:
+                parsed = urlsplit(uri)
+                if parsed.password == "<db_password>" and (parsed.hostname or "").endswith(".mongodb.net"):
+                    password = quote(self.mongodb_password.get_secret_value(), safe="")
+                    self.mongodb_uri = SecretStr(uri.replace(":<db_password>@", f":{password}@", 1))
         if not self.mongodb_uri and secret and user:
             database = quote(self.mongodb_database, safe="")
             auth_source = "admin" if docker else database

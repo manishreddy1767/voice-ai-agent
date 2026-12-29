@@ -32,8 +32,7 @@ checks. These tests do not apply DDL to a server.
 
 Run the following in a fresh PowerShell session with the ignored `.env` configured.
 Use a PostgreSQL account with access to `voice_ai_agent` and an Atlas database
-user with read/write access to the same database name. Replace the Atlas password
-placeholder with a percent-encoded password locally.
+user with read/write access to the same database name. For Atlas, leave the literal `<db_password>` marker in the `mongodb+srv` URI and put the raw database user password in `MONGODB_PASSWORD`. The app encodes it in memory. A complete URI with an already encoded password takes precedence.
 
 ```powershell
 $env:RUN_DB_SMOKE = '1'

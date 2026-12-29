@@ -30,6 +30,12 @@ def verify_records(db):
 
         assert transcripts.get(transcript)["transcript"] == "Synthetic request for assistance"
         assert extractions.get(extraction)["payload"] == payload
+        result = extractions.collection.update_one(
+            {"_id": extraction, "call_id": call_id},
+            {"$set": {"payload.appliance": "updated"}},
+        )
+        assert result.modified_count == 1
+        assert extractions.get(extraction)["payload"]["appliance"] == "updated"
         assert decisions.get(routine)["human_escalation"] is False
         assert [r["_id"] for r in decisions.for_call(call_id)] == [routine, escalation]
         assert [r["_id"] for r in decisions.human_escalations(call_id)] == [escalation]
@@ -59,10 +65,12 @@ def test_cleanup_on_failed_read(monkeypatch):
 
 @pytest.mark.skipif(os.getenv("RUN_DB_SMOKE") != "1", reason="Live database tests disabled")
 def test_mongodb_authenticated():
+    stage = 'configuration'
     try:
         settings = Settings().require_mongodb()
         if settings.mongodb_database != "voice_ai_agent":
             pytest.fail("Expected voice_ai_agent")
+        stage = 'connection and authentication'
         with MongoClient(
             settings.mongodb_uri.get_secret_value(),
             serverSelectionTimeoutMS=10000,
@@ -71,9 +79,12 @@ def test_mongodb_authenticated():
             db = client[settings.mongodb_database]
             assert db.command("ping")["ok"] == 1
             assert db.command("connectionStatus")["authInfo"]["authenticatedUsers"]
+            stage = 'CRUD and cleanup'
             verify_records(db)
     except Exception as exc:
         error = type(exc).__name__
+        if isinstance(getattr(exc, "code", None), int):
+            error += f" code {exc.code}"
     else:
         return
-    pytest.fail(f"MongoDB verification failed ({error})", pytrace=False)
+    pytest.fail(f"MongoDB {stage} failed ({error})", pytrace=False)

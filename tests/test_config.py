@@ -102,3 +102,17 @@ def test_native_does_not_use_docker_credentials():
     )
     assert settings.db_mode == "native"
     assert settings.database_url is settings.mongodb_uri is None
+
+
+def test_atlas_password_template():
+    uri = "mongodb+srv://test:<db_password>@cluster.mongodb.net/?retryWrites=true"
+    settings = Settings(_env_file=None, mongodb_uri=uri, mongodb_password="mock@:/%")
+    actual = settings.require_mongodb().mongodb_uri.get_secret_value()
+    assert actual == uri.replace("<db_password>", "mock%40%3A%2F%25")
+    assert "mock" not in repr(settings)
+
+
+def test_explicit_atlas_password_takes_priority():
+    uri = "mongodb+srv://test:explicit@cluster.mongodb.net/"
+    settings = Settings(_env_file=None, mongodb_uri=uri, mongodb_password="unused")
+    assert settings.mongodb_uri.get_secret_value() == uri
