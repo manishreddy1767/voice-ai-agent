@@ -89,6 +89,8 @@ class Customer(Record):
     name: Mapped[str]
     phone: Mapped[str]
     address: Mapped[str]
+    landmark: Mapped[str | None]
+    preferred_language: Mapped[str | None]
     do_not_call: Mapped[bool] = mapped_column(server_default=false())
     status: Mapped[CustomerStatus] = status_column(CustomerStatus, CustomerStatus.ACTIVE)
 
@@ -107,6 +109,7 @@ class Visit(Record):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
     appliance: Mapped[str]
     issue: Mapped[str]
+    available_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     do_not_call: Mapped[bool] = mapped_column(server_default=false())
     status: Mapped[VisitStatus] = status_column(VisitStatus, VisitStatus.PENDING)

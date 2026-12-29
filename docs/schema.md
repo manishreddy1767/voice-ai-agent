@@ -47,3 +47,20 @@ use a fresh UUID as the call ID and clean up only documents for that ID.
 The collections are `call_transcripts`, `extracted_json`, and `agent_decision_logs`.
 Use `DecisionRepository(db).human_escalations()` for newest-first escalation
 logs, optionally passing a call ID to limit results.
+
+## Seed the repair simulation
+
+After initialization, run `python -m src.database.seed` from the repository root.
+It targets only `voice_ai_agent` and adds three nullable columns for existing
+installations. Run it as the table owner. The write is transactional.
+
+The script reserves negative IDs for synthetic records and uses non-dialable
+SIM identifiers. Leave these identifiers unchanged. The 14 pending visit
+requests include 10 scheduled visits awaiting confirmation and four on the
+waiting list. Each customer is available from `requested_at` through
+`available_until`. Bookings last 90 minutes within two-hour windows.
+
+Rerunning on the same Kolkata date leaves the generated rows unchanged.
+Running on a later day moves the simulation windows to the next local day.
+The script aborts on conflicting identifiers or attempts to move processed
+visits or bookings. It does not clear call history or delete existing rows.
