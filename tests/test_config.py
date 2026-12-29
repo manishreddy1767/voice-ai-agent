@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -105,7 +106,7 @@ def test_native_does_not_use_docker_credentials():
 
 
 def test_atlas_password_template():
-    uri = "mongodb+srv://test:<db_password>@cluster.mongodb.net/?retryWrites=true"
+    uri = "mongodb+srv://fixture:<db_password>@cluster.mongodb.net/?retryWrites=true"
     settings = Settings(_env_file=None, mongodb_uri=uri, mongodb_password="mock@:/%")
     actual = settings.require_mongodb().mongodb_uri.get_secret_value()
     assert actual == uri.replace("<db_password>", "mock%40%3A%2F%25")
@@ -113,6 +114,6 @@ def test_atlas_password_template():
 
 
 def test_explicit_atlas_password_takes_priority():
-    uri = "mongodb+srv://test:explicit@cluster.mongodb.net/"
+    uri = f"mongodb+srv://fixture:{uuid4().hex}@cluster.invalid/"
     settings = Settings(_env_file=None, mongodb_uri=uri, mongodb_password="unused")
     assert settings.mongodb_uri.get_secret_value() == uri
