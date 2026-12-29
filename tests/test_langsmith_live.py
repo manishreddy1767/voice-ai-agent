@@ -34,17 +34,43 @@ def verified_link(client, project, trace_id, call_id, outcome, required):
         root = row.id == trace_id
         metadata = dict(row.extra.get("metadata", {}))
         depth = metadata.pop("ls_run_depth", 0)
-        expected = {"outcome": outcome} if root else {}
+        failed = outcome == "failed"
+        expected = {"outcome": outcome} if root and not failed else {}
         if row.name == "node.handoff":
             expected = {"outcome": "handoff"}
         if (row.trace_id != trace_id or row.name not in required or row.inputs
-                or row.error or row.events or row.serialized or row.tags
+                or row.error != ("Execution failed" if failed else None)
+                or row.events or row.serialized or row.tags
                 or set(row.extra) != {"metadata"} or type(depth) is not int
                 or metadata != {"call_id": call_id} or (row.outputs or {}) != expected):
             raise RuntimeError("Unexpected trace data")
     if not any(row.id == trace_id and row.name == "repair.workflow" for row in rows):
         raise RuntimeError("Missing root")
     return client.share_run(trace_id)
+
+
+@pytest.mark.skipif(os.getenv("EXPORT_FAILED_TRACE") != "1", reason="Public export disabled")
+def test_failed_unscheduled_visit(connection):
+    settings = Settings().require_langsmith()
+    assert settings.langsmith_tracing
+    write_rows(connection, date(2030, 1, 2))
+    db = mongomock.MongoClient().test
+    llm = GeminiService(settings)
+    graph = build_graph(CallingAgent(connection, TranscriptRepository(db)), DetailAgent(llm, db),
+                        RAGPipeline(llm), DecisionAgent(connection, DecisionRepository(db)),
+                        settings=settings)
+    trace_id, call_id = uuid4(), uuid4().hex
+    config = {"configurable": {"thread_id": call_id}, "run_id": trace_id}
+    # Seed visit -11 is waiting and has no reservation. The real calling node rejects it.
+    with pytest.raises(ValueError, match="A scheduled booking is required"):
+        graph.invoke({"visit_id": -11, "responses": [1]}, config)
+    assert not db.agent_decision_logs.count_documents({})
+    link = verified_link(graph.client, settings.langsmith_project, trace_id, call_id,
+                         "failed", {"repair.workflow", "node.call"})
+    target = Path("logs/langsmith-failed.json")
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(json.dumps(dict(trace_id=str(trace_id), call_id=call_id, url=link,
+                                      outcome="failed"), indent=2), encoding="utf-8")
 
 
 @pytest.mark.skipif(os.getenv("EXPORT_LANGSMITH_TRACES") != "1", reason="Public export disabled")

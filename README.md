@@ -32,3 +32,6 @@ This local operator console has no login. Keep it on localhost.
   review without replaying any scheduling steps.
 
 Run `python -m pytest tests/test_dashboard.py -q` for offline UI checks.
+
+See [assignment validation](docs/validation.md) for the bilingual training
+examples, database queries, live results and failed execution trace.
