@@ -1,6 +1,6 @@
 """Reusable Gemini text and Pydantic generation. Importing makes no requests."""
 
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from langchain_core.exceptions import OutputParserException
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -10,6 +10,10 @@ from src.config import Settings
 from src.services.observability import traced
 
 Model = TypeVar("Model", bound=BaseModel)
+
+
+class StructuredGenerator(Protocol):
+    def generate_structured(self, prompt: str, schema: type[Model]) -> Model: ...
 
 
 class GeminiError(RuntimeError):

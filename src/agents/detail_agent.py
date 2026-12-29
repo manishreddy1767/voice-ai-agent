@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
 from pymongo.database import Database
 
 from src.database.mongodb import DecisionRepository, ExtractionRepository, TranscriptRepository
-from src.services.gemini import GeminiError, GeminiService
+from src.services.gemini import GeminiError, StructuredGenerator
 
 
 PROMPT = PromptTemplate.from_template(
@@ -61,7 +61,7 @@ class DetailResult(Details):
 
 
 class DetailAgent:
-    def __init__(self, gemini: GeminiService, database: Database):
+    def __init__(self, gemini: StructuredGenerator, database: Database):
         self.gemini = gemini
         self.transcripts = TranscriptRepository(database)
         self.extractions = ExtractionRepository(database)

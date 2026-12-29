@@ -10,7 +10,7 @@ from langchain_core.prompts import PromptTemplate
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from rank_bm25 import BM25Plus
 
-from src.services.gemini import GeminiError, GeminiService
+from src.services.gemini import GeminiError, StructuredGenerator
 from src.services.observability import traced
 
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -63,7 +63,7 @@ def tokens(text: str) -> set[str]:
 
 
 class RAGPipeline:
-    def __init__(self, gemini: GeminiService, directory: Path = DATA, *,
+    def __init__(self, gemini: StructuredGenerator, directory: Path = DATA, *,
                  min_score: float = 0.25, min_coverage: float = 0.7):
         self.gemini = gemini
         self.min_score = min_score
